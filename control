@@ -1,0 +1,9 @@
+Package: com.outcome.dcpdiag
+Name: DCP Diagnostic
+Version: 1.0.0
+Maintainer: outcome
+Author: outcome
+Section: Tweaks
+Architecture: iphoneos-arm64
+Depends: ellekit, mobilesubstrate, firmware (>= 15.0)
+Description: Diagnostic only. Writes /var/mobile/Documents/diag.txt
