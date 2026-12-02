@@ -1,0 +1,87 @@
+#!/bin/sh
+# DCP Diagnostic postinst - writes /var/mobile/Documents/diag.txt
+# Nothing is fixed here. Read-only checks + one lockdownd restart.
+
+OUT=/var/mobile/Documents/diag.txt
+CALLS=/var/mobile/Documents/lockdownd_calls.log
+INJECT=/var/mobile/Documents/diag_inject.log
+DYLIB=/var/jb/Library/MobileSubstrate/DynamicLibraries/DCPDiag.dylib
+PLIST=/var/jb/Library/MobileSubstrate/DynamicLibraries/DCPDiag.plist
+
+mkdir -p /var/mobile/Documents 2>/dev/null
+chmod 777 /var/mobile/Documents 2>/dev/null
+: > "$OUT"
+: > "$CALLS"
+: > "$INJECT"
+chmod 666 "$CALLS" "$INJECT" 2>/dev/null
+
+exec >>"$OUT" 2>&1
+
+echo "===== DCP DIAG 1.0 ====="
+date
+echo
+echo "===== uname ====="
+uname -a
+echo
+echo "===== /proc/version ====="
+cat /proc/version 2>/dev/null || echo "(no /proc/version)"
+echo
+echo "===== jbctl / dopa / palera1n hints ====="
+command -v jbctl >/dev/null 2>&1 && jbctl info
+ls -ld /var/jb 2>/dev/null
+ls -l /var/jb 2>/dev/null | head -n 20
+ls -l / .installed_dopamine /.installed_palera1n /var/jb/.installed_palera1n 2>/dev/null
+echo
+echo "===== ellekit / substrate processes ====="
+ps -A -o pid,comm 2>/dev/null | grep -iE 'ellekit|substrate|hooker|jailbreakd' | grep -v grep
+ps aux 2>/dev/null | grep -iE 'ellekit|substrate|hooker' | grep -v grep
+echo
+echo "===== launchctl ellekit/substrate ====="
+launchctl list 2>/dev/null | grep -iE 'ellekit|substrate|hooker|jailbreak'
+echo
+echo "===== DynamicLibraries dir ====="
+ls -la /var/jb/Library/MobileSubstrate/DynamicLibraries/ 2>/dev/null
+echo
+echo "===== DCPDiag.plist content ====="
+cat "$PLIST" 2>/dev/null || echo "(plist missing)"
+echo
+echo "===== DCPDiag.dylib ====="
+ls -la "$DYLIB" 2>/dev/null || echo "(dylib missing)"
+if command -v ldid >/dev/null 2>&1; then
+    echo "--- ldid -e ---"
+    ldid -e "$DYLIB" 2>&1 | head -n 60
+fi
+if command -v codesign >/dev/null 2>&1; then
+    echo "--- codesign ---"
+    codesign -d --entitlements :- "$DYLIB" 2>&1 | head -n 60
+fi
+echo
+echo "===== mount / rootfs ====="
+mount 2>/dev/null | grep -E 'rootfs|/usr|/var/jb|/private/preboot'
+echo
+echo "===== lockdownd restart ====="
+launchctl kickstart -k system/com.apple.lockdownd 2>/dev/null || killall -9 lockdownd 2>/dev/null
+sleep 6
+PID=$(pgrep lockdownd 2>/dev/null | head -n 1)
+echo "lockdownd pid=${PID:-none}"
+echo
+if [ -n "$PID" ]; then
+    echo "===== vmmap lockdownd (DCP/ellekit/substrate) ====="
+    if command -v vmmap >/dev/null 2>&1; then
+        vmmap "$PID" 2>/dev/null | grep -iE 'DCPDiag|ellekit|substrate|DCPTweak' | head -n 40
+    else
+        echo "(vmmap not available)"
+    fi
+    echo "===== /proc map ====="
+    cat "/proc/$PID/maps" 2>/dev/null | grep -iE 'DCPDiag|ellekit|substrate' | head -n 40
+fi
+echo
+echo "===== inject log (first 50) ====="
+head -n 50 "$INJECT" 2>/dev/null || echo "(empty - dylib never loaded into any matching process)"
+echo
+echo "===== MG calls log (first 50) ====="
+head -n 50 "$CALLS" 2>/dev/null || echo "(empty - no MGCopyAnswer call was intercepted)"
+echo
+echo "===== DONE ====="
+chmod 644 "$OUT" "$CALLS" "$INJECT" 2>/dev/null
+exit 0
